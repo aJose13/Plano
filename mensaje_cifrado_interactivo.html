@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>El Mensaje Cifrado — Interactivo</title>
+<style>
+  :root {
+    --bg:     #0f1923;
+    --panel:  #161f2c;
+    --border: #1e2d3d;
+    --accent: #f7b731;
+    --green:  #26de81;
+    --red:    #fc5c65;
+    --blue:   #45aaf2;
+    --text:   #cdd6f4;
+    --muted:  #6c7a8a;
+  }
+
+  *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+  html, body {
+    width: 100%; height: 100%;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+  }
+
+  /* ════════════════════════════════
+     LAYOUT RAÍZ: columna principal
+  ════════════════════════════════ */
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;        /* dvh para móviles con barra del navegador */
+    width: 100%;
+  }
+
+  /* ── HEADER ── */
+  header {
+    flex-shrink: 0;
+    background: var(--panel);
+    border-bottom: 2px solid var(--border);
+    padding: clamp(6px, 1.5vh, 12px) clamp(10px, 2vw, 24px);
+    display: flex;
+    align-items: center;
+    gap: clamp(8px, 1.5vw, 20px);
+    min-height: 0;
+  }
+  .header-icon {
+    font-size: clamp(20px, 3vw, 30px);
+    filter: drop-shadow(0 0 8px var(--accent));
+    flex-shrink: 0;
+  }
+  .header-title { flex: 1; min-width: 0; }
+  .header-title h1 {
+    font-size: clamp(13px, 2vw, 20px);
+    font-weight: 800;
+    color: white;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .header-title h1 span { color: var(--accent); }
+  .header-title p {
+    font-size: clamp(9px, 1.2vw, 12px);
+    color: var(--muted);
+    margin-top: 1px;
+    display: none;   /* oculto en pantallas pequeñas */
+  }
+  @media (min-width: 600px) { .header-title p { display: block; } }
+
+  /* Progreso */
+  .progress-wrap {
+    display: flex; flex-direction: column; align-items: flex-end; gap: 3px;
+    flex-shrink: 0;
+  }
+  .progress-label { font-size: 9px; color: var(--muted); font-weight: 600; letter-spacing: 1px; text-transform: uppercase; }
+  .progress-bar-bg { width: clamp(80px, 12vw, 160px); height: 5px; background: var(--border); border-radius: 3px; overflow: hidden; }
+  .progress-bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--green)); border-radius: 3px; width: 0%; transition: width .4s ease; }
+  .progress-count { font-size: clamp(9px, 1.2vw, 12px); color: var(--accent); font-weight: 700; }
+
+  .btn-reset {
+    flex-shrink: 0;
+    background: var(--border); color: var(--muted);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: clamp(4px,0.8vh,8px) clamp(8px,1.2vw,14px);
+    font-size: clamp(9px, 1.1vw, 12px); font-weight: 600;
+    cursor: pointer; transition: all .2s; white-space: nowrap;
+  }
+  .btn-reset:hover { background: var(--red); color: white; border-color: var(--red); }
+
+  /* ════════════════════════════════
+     LAYOUT CENTRAL: plano + panel
+  ════════════════════════════════ */
+  .main {
+    flex: 1;
+    min-height: 0;         /* crítico para que flex hijo respete el espacio */
+    display: flex;
+    flex-direction: row;   /* desktop: lado a lado */
+  }
+
+  /* En móvil/tablet vertical: apilado */
+  @media (max-width: 700px) or (orientation: portrait) {
+    .main { flex-direction: column; }
+  }
+
+  /* ── SECCIÓN DEL PLANO ── */
+  .plano-section {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: clamp(4px, 1vw, 12px);
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* El SVG se ajusta al espacio disponible manteniendo proporción */
+  #plano-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    /* Limita en portrait para no ocupar todo */
+    cursor: crosshair;
+    filter: drop-shadow(0 0 16px rgba(69,170,242,0.08));
+  }
+  @media (max-width: 700px), (orientation: portrait) {
+    .plano-section { flex: none; height: 55vmax; max-height: 58vh; }
+  }
+
+  /* Tooltip */
+  #coord-tooltip {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    background: var(--panel); border: 1px solid var(--accent);
+    color: var(--accent); font-family: 'Courier New', monospace;
+    font-size: clamp(10px, 1.3vw, 14px); font-weight: 700;
+    padding: 3px 12px; border-radius: 20px;
+    pointer-events: none; opacity: 0; transition: opacity .15s; letter-spacing: 1px;
+    white-space: nowrap;
+  }
+  #coord-tooltip.visible { opacity: 1; }
+
+  /* ── PANEL LATERAL ── */
+  .side-panel {
+    flex-shrink: 0;
+    width: clamp(200px, 25vw, 300px);
+    min-height: 0;
+    background: var(--panel);
+    border-left: 2px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  @media (max-width: 700px), (orientation: portrait) {
+    .side-panel {
+      width: 100%;
+      flex: 1;
+      border-left: none;
+      border-top: 2px solid var(--border);
+    }
+  }
+
+  /* Tabs */
+  .panel-tabs { display: flex; border-bottom: 2px solid var(--border); flex-shrink: 0; }
+  .panel-tab {
+    flex: 1; padding: clamp(5px,1vh,9px) 4px;
+    text-align: center; font-size: clamp(9px, 1.1vw, 11px);
+    font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;
+    color: var(--muted); cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -2px; transition: all .2s;
+  }
+  .panel-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .panel-content {
+    flex: 1; overflow-y: auto; padding: clamp(6px, 1vw, 10px);
+    scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  }
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* Tabla puntos */
+  .puntos-table { width: 100%; border-collapse: collapse; font-size: clamp(9px, 1.1vw, 11px); }
+  .puntos-table th { background: var(--border); color: var(--muted); padding: 4px 5px; text-align: center; font-size: clamp(8px, 0.9vw, 10px); letter-spacing: 1px; text-transform: uppercase; }
+  .puntos-table td { padding: 3px 5px; text-align: center; border-bottom: 1px solid var(--border); font-family: 'Courier New', monospace; }
+  .puntos-table tr.graficado td { background: rgba(38,222,129,0.07); }
+  .dot-pendiente { color: var(--muted); font-size: 12px; }
+  .dot-ok { color: var(--green); font-size: 12px; }
+  .td-letra-sol { font-weight: 900; font-size: clamp(11px, 1.4vw, 14px); color: var(--accent); }
+  .td-cuad { font-size: clamp(8px, 0.9vw, 10px); }
+  .td-cuad.ci   { color: #45aaf2; }
+  .td-cuad.cii  { color: #fd9644; }
+  .td-cuad.ciii { color: #fc5c65; }
+  .td-cuad.civ  { color: #26de81; }
+
+  /* Grid código secreto */
+  .codigo-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 4px; }
+  .codigo-item { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 3px; text-align: center; transition: all .2s; }
+  .codigo-item.encontrado { border-color: var(--green); background: rgba(38,222,129,0.08); }
+  .ci-letra { font-size: clamp(13px, 1.6vw, 17px); font-weight: 900; color: var(--accent); line-height: 1; margin-bottom: 2px; }
+  .codigo-item.encontrado .ci-letra { color: var(--green); }
+  .ci-coord { font-family: 'Courier New', monospace; font-size: clamp(7px, 0.85vw, 9px); color: var(--muted); line-height: 1.2; }
+
+  /* Mensaje descifrado */
+  .mensaje-section { padding: clamp(6px,1vh,10px); border-top: 2px solid var(--border); flex-shrink: 0; }
+  .mensaje-label { font-size: 9px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin-bottom: 5px; }
+  .mensaje-boxes { display: flex; flex-wrap: wrap; gap: 3px; align-items: flex-end; }
+  .msg-grupo { display: flex; gap: 2px; }
+  .msg-sep { font-size: 15px; color: var(--border); padding-bottom: 2px; line-height: 1; align-self: flex-end; }
+  .msg-caja {
+    width: clamp(16px,2.2vw,22px); height: clamp(20px,2.8vw,26px);
+    border-radius: 3px; border: 1.5px solid var(--border); background: var(--bg);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Courier New', monospace; font-weight: 900;
+    font-size: clamp(10px, 1.4vw, 14px); color: transparent; transition: all .3s;
+  }
+  .msg-caja.revealed { border-color: var(--green); background: rgba(38,222,129,0.12); color: var(--green); }
+  .msg-caja.activa { border-color: var(--accent); background: rgba(247,183,49,0.1); animation: pulse-box .8s ease-in-out infinite; }
+  @keyframes pulse-box {
+    0%,100% { box-shadow: 0 0 0 0 rgba(247,183,49,.4); }
+    50%      { box-shadow: 0 0 0 4px rgba(247,183,49,0); }
+  }
+
+  /* ── POPUP ── */
+  #letra-popup {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,.72); z-index: 100;
+    align-items: center; justify-content: center;
+    backdrop-filter: blur(4px); padding: 16px;
+  }
+  #letra-popup.open { display: flex; }
+  .popup-card {
+    background: var(--panel); border: 2px solid var(--accent);
+    border-radius: 16px; padding: clamp(18px,3vw,28px) clamp(20px,3.5vw,32px);
+    width: 100%; max-width: 380px;
+    box-shadow: 0 0 60px rgba(247,183,49,.25);
+    animation: popIn .25s cubic-bezier(.175,.885,.32,1.275);
+  }
+  @keyframes popIn { from { transform:scale(.8); opacity:0; } to { transform:scale(1); opacity:1; } }
+  .popup-title { font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+  .popup-coord { font-family: 'Courier New', monospace; font-size: clamp(20px,3.5vw,30px); font-weight: 900; color: var(--accent); margin-bottom: 12px; letter-spacing: 2px; }
+  .popup-pregunta { font-size: clamp(11px,1.4vw,13px); color: var(--text); margin-bottom: 12px; line-height: 1.5; }
+  .popup-input-row { display: flex; gap: 8px; align-items: center; }
+  #letra-input {
+    width: clamp(46px,7vw,58px); height: clamp(46px,7vw,58px);
+    background: var(--bg); border: 2px solid var(--border);
+    border-radius: 10px; color: white;
+    font-size: clamp(22px,3.5vw,30px); font-weight: 900;
+    text-align: center; text-transform: uppercase;
+    font-family: 'Courier New', monospace; outline: none; transition: border-color .2s; flex-shrink: 0;
+  }
+  #letra-input:focus { border-color: var(--accent); }
+  .btn-confirmar { flex: 1; height: clamp(46px,7vw,58px); background: var(--accent); color: #0d1117; border: none; border-radius: 10px; font-size: clamp(12px,1.5vw,15px); font-weight: 800; cursor: pointer; transition: all .2s; }
+  .btn-confirmar:hover { filter: brightness(1.1); }
+  .btn-saltar { background: var(--border); color: var(--muted); border: none; border-radius: 10px; padding: 0 12px; height: clamp(46px,7vw,58px); font-size: clamp(10px,1.2vw,12px); font-weight: 600; cursor: pointer; transition: all .2s; flex-shrink: 0; }
+  .btn-saltar:hover { color: var(--text); }
+  .popup-feedback { margin-top: 10px; padding: 8px 12px; border-radius: 8px; font-size: clamp(11px,1.3vw,13px); font-weight: 700; display: none; align-items: center; gap: 8px; }
+  .popup-feedback.correcto  { display: flex; background: rgba(38,222,129,.15); color: var(--green); border: 1px solid var(--green); }
+  .popup-feedback.incorrecto{ display: flex; background: rgba(252,92,101,.15); color: var(--red);   border: 1px solid var(--red);   }
+
+  /* ── REVEAL ── */
+  #reveal-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,.88); z-index: 200;
+    align-items: center; justify-content: center;
+    backdrop-filter: blur(8px); padding: 20px;
+  }
+  #reveal-overlay.open { display: flex; }
+  .reveal-card { text-align: center; animation: popIn .4s cubic-bezier(.175,.885,.32,1.275); }
+  .reveal-emoji { font-size: clamp(40px,8vw,70px); margin-bottom: 12px; filter: drop-shadow(0 0 20px var(--accent)); }
+  .reveal-sub { font-size: clamp(10px,1.3vw,13px); letter-spacing: 3px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+  .reveal-msg { font-family: 'Courier New', monospace; font-size: clamp(28px,6vw,56px); font-weight: 900; color: var(--accent); letter-spacing: clamp(2px,0.8vw,8px); line-height: 1.2; text-shadow: 0 0 40px rgba(247,183,49,.5); margin-bottom: 18px; }
+  .reveal-msg2 { font-size: clamp(11px,1.4vw,13px); color: var(--muted); margin-bottom: 24px; line-height: 1.6; max-width: 400px; margin-left: auto; margin-right: auto; }
+  .btn-cerrar-reveal { background: var(--accent); color: #0d1117; border: none; border-radius: 10px; padding: clamp(10px,1.5vh,14px) clamp(20px,3vw,32px); font-size: clamp(12px,1.5vw,15px); font-weight: 800; cursor: pointer; transition: all .2s; }
+  .btn-cerrar-reveal:hover { filter: brightness(1.1); transform: scale(1.03); }
+
+  /* confeti */
+  .stars { position: fixed; inset: 0; pointer-events: none; z-index: 201; }
+  .star { position: absolute; border-radius: 50%; animation: fall 1.5s ease-out forwards; }
+  @keyframes fall { 0% { transform: translateY(-20px) scale(0); opacity:1; } 80% { opacity:1; } 100% { transform: translateY(100vh) scale(1); opacity:0; } }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- HEADER -->
+  <header>
+    <div class="header-icon">🔐</div>
+    <div class="header-title">
+      <h1>El <span>Mensaje</span> Cifrado</h1>
+      <p>Plano cartesiano · 2° Secundaria · Haz clic en el plano para graficar</p>
+    </div>
+    <div class="progress-wrap">
+      <div class="progress-label">Progreso</div>
+      <div class="progress-bar-bg"><div class="progress-bar-fill" id="prog-fill"></div></div>
+      <div class="progress-count" id="prog-count">0 / 13</div>
+    </div>
+    <button class="btn-reset" onclick="resetAll()">↺ Reiniciar</button>
+  </header>
+
+  <!-- MAIN -->
+  <div class="main">
+
+    <!-- PLANO SVG -->
+    <div class="plano-section">
+      <div id="coord-tooltip">(0, 0)</div>
+      <!--
+        viewBox: −338 −338 676 676
+        Escala interna: 1 unidad = 52px
+        svgX = x_plano * 52
+        svgY = −y_plano * 52
+        El SVG tiene width/height 100% en CSS → escala automáticamente
+      -->
+      <svg id="plano-svg" viewBox="-338 -338 676 676"
+           xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+
+        <!-- Fondos cuadrantes (6 unidades * 52 = 312px cada cuadrante) -->
+        <rect x="0"    y="-312" width="312" height="312" fill="#1a2a3a" opacity="0.7"/>
+        <rect x="-312" y="-312" width="312" height="312" fill="#2a1a0a" opacity="0.5"/>
+        <rect x="-312" y="0"    width="312" height="312" fill="#2a0a0a" opacity="0.5"/>
+        <rect x="0"    y="0"    width="312" height="312" fill="#0a2a0a" opacity="0.5"/>
+
+        <!-- Etiquetas cuadrantes -->
+        <text x="156"  y="-288" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="14" fill="#45aaf2" font-weight="700" opacity="0.85">Cuadrante I</text>
+        <text x="-156" y="-288" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="14" fill="#fd9644" font-weight="700" opacity="0.85">Cuadrante II</text>
+        <text x="-156" y="305"  text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="14" fill="#fc5c65" font-weight="700" opacity="0.85">Cuadrante III</text>
+        <text x="156"  y="305"  text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="14" fill="#26de81" font-weight="700" opacity="0.85">Cuadrante IV</text>
+
+        <!-- Cuadrícula -->
+        <g stroke="#1e2d3d" stroke-width="1" stroke-dasharray="4,4">
+          <line x1="-260" y1="-312" x2="-260" y2="312"/>
+          <line x1="-208" y1="-312" x2="-208" y2="312"/>
+          <line x1="-156" y1="-312" x2="-156" y2="312"/>
+          <line x1="-104" y1="-312" x2="-104" y2="312"/>
+          <line x1="-52"  y1="-312" x2="-52"  y2="312"/>
+          <line x1="52"   y1="-312" x2="52"   y2="312"/>
+          <line x1="104"  y1="-312" x2="104"  y2="312"/>
+          <line x1="156"  y1="-312" x2="156"  y2="312"/>
+          <line x1="208"  y1="-312" x2="208"  y2="312"/>
+          <line x1="260"  y1="-312" x2="260"  y2="312"/>
+          <line x1="-312" y1="-260" x2="312" y2="-260"/>
+          <line x1="-312" y1="-208" x2="312" y2="-208"/>
+          <line x1="-312" y1="-156" x2="312" y2="-156"/>
+          <line x1="-312" y1="-104" x2="312" y2="-104"/>
+          <line x1="-312" y1="-52"  x2="312" y2="-52"/>
+          <line x1="-312" y1="52"   x2="312" y2="52"/>
+          <line x1="-312" y1="104"  x2="312" y2="104"/>
+          <line x1="-312" y1="156"  x2="312" y2="156"/>
+          <line x1="-312" y1="208"  x2="312" y2="208"/>
+          <line x1="-312" y1="260"  x2="312" y2="260"/>
+        </g>
+
+        <!-- Ejes -->
+        <line x1="-326" y1="0" x2="328" y2="0" stroke="#6c7a8a" stroke-width="2"/>
+        <line x1="0" y1="326" x2="0" y2="-328" stroke="#6c7a8a" stroke-width="2"/>
+        <!-- Flechas -->
+        <polygon points="331,0 321,-5 321,5"   fill="#6c7a8a"/>
+        <polygon points="0,-331 -5,-321 5,-321" fill="#6c7a8a"/>
+        <!-- Letras ejes -->
+        <text x="337" y="5"   font-family="Courier New,monospace" font-size="17" font-weight="bold" fill="#6c7a8a">x</text>
+        <text x="-6"  y="-334" font-family="Courier New,monospace" font-size="17" font-weight="bold" fill="#6c7a8a" text-anchor="middle">y</text>
+
+        <!-- Ticks eje X -->
+        <g stroke="#6c7a8a" stroke-width="1.5">
+          <line x1="-260" y1="-6" x2="-260" y2="6"/>
+          <line x1="-208" y1="-6" x2="-208" y2="6"/>
+          <line x1="-156" y1="-6" x2="-156" y2="6"/>
+          <line x1="-104" y1="-6" x2="-104" y2="6"/>
+          <line x1="-52"  y1="-6" x2="-52"  y2="6"/>
+          <line x1="52"   y1="-6" x2="52"   y2="6"/>
+          <line x1="104"  y1="-6" x2="104"  y2="6"/>
+          <line x1="156"  y1="-6" x2="156"  y2="6"/>
+          <line x1="208"  y1="-6" x2="208"  y2="6"/>
+          <line x1="260"  y1="-6" x2="260"  y2="6"/>
+          <!-- Ticks eje Y  (svgY = -y_plano*52) -->
+          <line x1="-6" y1="-260" x2="6" y2="-260"/>  <!-- y=5  -->
+          <line x1="-6" y1="-208" x2="6" y2="-208"/>  <!-- y=4  -->
+          <line x1="-6" y1="-156" x2="6" y2="-156"/>  <!-- y=3  -->
+          <line x1="-6" y1="-104" x2="6" y2="-104"/>  <!-- y=2  -->
+          <line x1="-6" y1="-52"  x2="6" y2="-52"/>   <!-- y=1  -->
+          <line x1="-6" y1="52"   x2="6" y2="52"/>    <!-- y=-1 -->
+          <line x1="-6" y1="104"  x2="6" y2="104"/>   <!-- y=-2 -->
+          <line x1="-6" y1="156"  x2="6" y2="156"/>   <!-- y=-3 -->
+          <line x1="-6" y1="208"  x2="6" y2="208"/>   <!-- y=-4 -->
+          <line x1="-6" y1="260"  x2="6" y2="260"/>   <!-- y=-5 -->
+        </g>
+
+        <!-- Números eje X -->
+        <g font-family="Courier New,monospace" font-size="12" fill="#6c7a8a" text-anchor="middle">
+          <text x="-260" y="22">−5</text>
+          <text x="-208" y="22">−4</text>
+          <text x="-156" y="22">−3</text>
+          <text x="-104" y="22">−2</text>
+          <text x="-52"  y="22">−1</text>
+          <text x="52"   y="22">1</text>
+          <text x="104"  y="22">2</text>
+          <text x="156"  y="22">3</text>
+          <text x="208"  y="22">4</text>
+          <text x="260"  y="22">5</text>
+        </g>
+
+        <!-- Números eje Y: posición = svgY, texto a x=−12, dy=+4 para centrar -->
+        <g font-family="Courier New,monospace" font-size="12" fill="#6c7a8a" text-anchor="end">
+          <text x="-12" y="-256">5</text>   <!-- y= 5 → svgY=−260, label a −256 -->
+          <text x="-12" y="-204">4</text>   <!-- y= 4 → svgY=−208 -->
+          <text x="-12" y="-152">3</text>   <!-- y= 3 → svgY=−156 -->
+          <text x="-12" y="-100">2</text>   <!-- y= 2 → svgY=−104 -->
+          <text x="-12" y="-48"> 1</text>   <!-- y= 1 → svgY=−52  -->
+          <text x="-12" y="56"> −1</text>   <!-- y=-1 → svgY= 52  -->
+          <text x="-12" y="108">−2</text>   <!-- y=-2 → svgY= 104 -->
+          <text x="-12" y="160">−3</text>   <!-- y=-3 → svgY= 156 -->
+          <text x="-12" y="212">−4</text>   <!-- y=-4 → svgY= 208 -->
+          <text x="-12" y="264">−5</text>   <!-- y=-5 → svgY= 260 -->
+        </g>
+
+        <!-- Origen -->
+        <text x="-24" y="20" font-family="Courier New,monospace" font-size="12" fill="#6c7a8a">O</text>
+
+        <!-- Zona clic (transparente, encima de todo) -->
+        <rect id="click-area" x="-312" y="-312" width="624" height="624" fill="transparent" cursor="crosshair"/>
+
+        <!-- Puntos dinámicos -->
+        <g id="puntos-layer"></g>
+      </svg>
+    </div>
+
+    <!-- PANEL DERECHO -->
+    <div class="side-panel">
+      <div class="panel-tabs">
+        <div class="panel-tab active" onclick="switchTab('puntos',this)">Puntos</div>
+        <div class="panel-tab" onclick="switchTab('codigo',this)">Código</div>
+      </div>
+      <div class="panel-content" id="tab-puntos">
+        <table class="puntos-table">
+          <thead><tr><th></th><th>Pto</th><th>Coord.</th><th>C.</th><th>Letra</th></tr></thead>
+          <tbody id="tabla-puntos-body"></tbody>
+        </table>
+      </div>
+      <div class="panel-content" id="tab-codigo" style="display:none">
+        <div class="codigo-grid" id="codigo-grid"></div>
+      </div>
+      <div class="mensaje-section">
+        <div class="mensaje-label">💬 Mensaje descifrado</div>
+        <div class="mensaje-boxes" id="mensaje-boxes"></div>
+      </div>
+    </div>
+
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<!-- POPUP -->
+<div id="letra-popup">
+  <div class="popup-card">
+    <div class="popup-title">Punto graficado</div>
+    <div class="popup-coord" id="popup-coord-text">(0, 0)</div>
+    <div class="popup-pregunta" id="popup-pregunta">¿Qué letra del Código Secreto corresponde?</div>
+    <div class="popup-input-row">
+      <input type="text" id="letra-input" maxlength="1" placeholder="?" autocomplete="off"/>
+      <button class="btn-confirmar" onclick="confirmarLetra()">Confirmar ✓</button>
+      <button class="btn-saltar" onclick="cerrarPopup()">Saltar</button>
+    </div>
+    <div class="popup-feedback" id="popup-feedback"></div>
+  </div>
+</div>
+
+<!-- REVEAL -->
+<div id="reveal-overlay">
+  <div class="stars" id="stars-container"></div>
+  <div class="reveal-card">
+    <div class="reveal-emoji">🏆</div>
+    <div class="reveal-sub">¡Mensaje descifrado!</div>
+    <div class="reveal-msg">DISCIPLINA<br>Y ÉXITO</div>
+    <div class="reveal-msg2">Graficaste los <strong style="color:white">13 puntos</strong> correctamente y descubriste el mensaje secreto.</div>
+    <button class="btn-cerrar-reveal" onclick="cerrarReveal()">Continuar →</button>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════
+//  DATOS
+// ═══════════════════════════════════════════
+const ESCALA = 52;
+
+const CODIGO = {
+  '-3,4':'D','2,3':'I','4,-2':'S','-1,-3':'C','3,1':'P',
+  '-4,2':'L','-2,-4':'N','5,3':'A','-3,-1':'Y',
+  '1,-5':'E','-5,1':'X','4,5':'T','2,-3':'O'
+};
+
+const PUNTOS = [
+  {n:1, x:-3,y:4, letra:'D'},{n:2, x:2, y:3, letra:'I'},{n:3, x:4, y:-2,letra:'S'},
+  {n:4, x:-1,y:-3,letra:'C'},{n:5, x:2, y:3, letra:'I'},{n:6, x:3, y:1, letra:'P'},
+  {n:7, x:-4,y:2, letra:'L'},{n:8, x:2, y:3, letra:'I'},{n:9, x:-2,y:-4,letra:'N'},
+  {n:10,x:5, y:3, letra:'A'},{n:11,x:-3,y:-1,letra:'Y'},{n:12,x:1, y:-5,letra:'E'},
+  {n:13,x:-5,y:1, letra:'X'},{n:14,x:2, y:3, letra:'I'},{n:15,x:4, y:5, letra:'T'},
+  {n:16,x:2, y:-3,letra:'O'}
+];
+
+const PUNTOS_UNICOS = [
+  {key:'-3,4', x:-3,y:4, letra:'D',cuad:'C-II', pts:[1]},
+  {key:'2,3',  x:2, y:3, letra:'I',cuad:'C-I',  pts:[2,5,8,14]},
+  {key:'4,-2', x:4, y:-2,letra:'S',cuad:'C-IV', pts:[3]},
+  {key:'-1,-3',x:-1,y:-3,letra:'C',cuad:'C-III',pts:[4]},
+  {key:'3,1',  x:3, y:1, letra:'P',cuad:'C-I',  pts:[6]},
+  {key:'-4,2', x:-4,y:2, letra:'L',cuad:'C-II', pts:[7]},
+  {key:'-2,-4',x:-2,y:-4,letra:'N',cuad:'C-III',pts:[9]},
+  {key:'5,3',  x:5, y:3, letra:'A',cuad:'C-I',  pts:[10]},
+  {key:'-3,-1',x:-3,y:-1,letra:'Y',cuad:'C-III',pts:[11]},
+  {key:'1,-5', x:1, y:-5,letra:'E',cuad:'C-IV', pts:[12]},
+  {key:'-5,1', x:-5,y:1, letra:'X',cuad:'C-II', pts:[13]},
+  {key:'4,5',  x:4, y:5, letra:'T',cuad:'C-I',  pts:[15]},
+  {key:'2,-3', x:2, y:-3,letra:'O',cuad:'C-IV', pts:[16]}
+];
+
+const GRUPOS_MSG = [[1,2,3,4,5,6,7,8,9,10],[11],[12,13,14,15,16]];
+
+let graficados  = {};
+let puntoActual = null;
+
+// ═══════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════
+function init() {
+  buildTabla();
+  buildCodigoGrid();
+  buildMensajeBoxes();
+  setupPlanoEvents();
+}
+
+// ═══════════════════════════════════════════
+//  BUILD UI
+// ═══════════════════════════════════════════
+function getCuad(x,y){
+  if(x>0&&y>0)return'C-I'; if(x<0&&y>0)return'C-II';
+  if(x<0&&y<0)return'C-III'; if(x>0&&y<0)return'C-IV'; return'Eje';
+}
+function cuadClass(c){ return{'C-I':'ci','C-II':'cii','C-III':'ciii','C-IV':'civ'}[c]||''; }
+
+function buildTabla(){
+  const tb=document.getElementById('tabla-puntos-body');
+  tb.innerHTML='';
+  PUNTOS.forEach(p=>{
+    const key=`${p.x},${p.y}`, g=graficados[key], c=getCuad(p.x,p.y);
+    const cc={'C-I':'ci','C-II':'cii','C-III':'ciii','C-IV':'civ'}[c]||'';
+    const tr=document.createElement('tr');
+    tr.id=`fila-p${p.n}`;
+    if(g) tr.className='graficado';
+    tr.innerHTML=`
+      <td>${g?'<span class="dot-ok">●</span>':'<span class="dot-pendiente">○</span>'}</td>
+      <td><b>P${p.n}</b></td>
+      <td style="font-family:'Courier New',monospace;color:#45aaf2;font-size:10px">(${p.x},${p.y})</td>
+      <td class="td-cuad ${cc}">${c}</td>
+      <td class="td-letra-sol">${g?p.letra:''}</td>`;
+    tb.appendChild(tr);
+  });
+}
+
+function buildCodigoGrid(){
+  const grid=document.getElementById('codigo-grid');
+  grid.innerHTML='';
+  Object.entries(CODIGO).forEach(([coord,letra])=>{
+    const [cx,cy]=coord.split(',').map(Number);
+    const found=graficados[coord];
+    const d=document.createElement('div');
+    d.className='codigo-item'+(found?' encontrado':'');
+    d.id='ci-'+coord.replace(',','_');
+    d.innerHTML=`<div class="ci-letra">${letra}</div><div class="ci-coord">(${cx},${cy})</div>`;
+    grid.appendChild(d);
+  });
+}
+
+function buildMensajeBoxes(){
+  const cont=document.getElementById('mensaje-boxes');
+  cont.innerHTML='';
+  GRUPOS_MSG.forEach((grupo,gi)=>{
+    const dg=document.createElement('div'); dg.className='msg-grupo';
+    grupo.forEach(pn=>{
+      const p=PUNTOS.find(p=>p.n===pn), key=`${p.x},${p.y}`, rev=graficados[key];
+      const d=document.createElement('div');
+      d.className='msg-caja'+(rev?' revealed':'');
+      d.id=`msgbox-p${pn}`; d.textContent=rev?p.letra:'';
+      dg.appendChild(d);
+    });
+    cont.appendChild(dg);
+    if(gi<GRUPOS_MSG.length-1){
+      const sep=document.createElement('div'); sep.className='msg-sep'; sep.textContent='·';
+      cont.appendChild(sep);
+    }
+  });
+}
+
+// ═══════════════════════════════════════════
+//  EVENTOS PLANO
+// ═══════════════════════════════════════════
+function setupPlanoEvents(){
+  const svg=document.getElementById('plano-svg');
+  const area=document.getElementById('click-area');
+  const tip=document.getElementById('coord-tooltip');
+
+  function svgToPlano(evt){
+    const rect=svg.getBoundingClientRect();
+    const vb=svg.viewBox.baseVal;
+    const scaleX=vb.width/rect.width, scaleY=vb.height/rect.height;
+    const svgX=(evt.clientX-rect.left)*scaleX+vb.x;
+    const svgY=(evt.clientY-rect.top)*scaleY+vb.y;
+    const xf=svgX/ESCALA, yf=-svgY/ESCALA;
+    return{xf,yf,x:Math.round(xf),y:Math.round(yf)};
+  }
+
+  area.addEventListener('mousemove',evt=>{
+    const{x,y}=svgToPlano(evt);
+    tip.textContent=`(${x}, ${y})`; tip.classList.add('visible');
+  });
+  area.addEventListener('mouseleave',()=>tip.classList.remove('visible'));
+
+  // Touch: mostrar coordenada antes del tap
+  area.addEventListener('touchmove',evt=>{
+    evt.preventDefault();
+    const t=evt.touches[0];
+    const{x,y}=svgToPlano(t);
+    tip.textContent=`(${x}, ${y})`; tip.classList.add('visible');
+  },{passive:false});
+
+  function handleTap(evt){
+    const clientEvt=evt.touches?evt.changedTouches[0]:evt;
+    const{x,y,xf,yf}=svgToPlano(clientEvt);
+    tip.classList.remove('visible');
+    if(Math.abs(xf-x)>0.38||Math.abs(yf-y)>0.38) return;
+    if(x<-6||x>6||y<-6||y>6) return;
+    const key=`${x},${y}`;
+    const pu=PUNTOS_UNICOS.find(p=>p.key===key);
+    if(!pu){ mostrarPuntoTemporal(x,y); return; }
+    if(graficados[key]){ destacarPunto(key); return; }
+    puntoActual=pu;
+    graficarPunto(pu,false);
+    abrirPopup(pu);
+  }
+
+  area.addEventListener('click',handleTap);
+  area.addEventListener('touchend',evt=>{ evt.preventDefault(); handleTap(evt); },{passive:false});
+}
+
+// ═══════════════════════════════════════════
+//  SVG PUNTOS
+// ═══════════════════════════════════════════
+function graficarPunto(pu,confirmado){
+  const layer=document.getElementById('puntos-layer');
+  const sx=pu.x*ESCALA, sy=-pu.y*ESCALA;
+  const color=confirmado?'#26de81':'#f7b731';
+  const id='punto-'+pu.key.replace(',','_');
+  const ex=document.getElementById(id); if(ex) ex.remove();
+
+  const ns='http://www.w3.org/2000/svg';
+  const g=document.createElementNS(ns,'g'); g.id=id;
+
+  const glow=document.createElementNS(ns,'circle');
+  glow.setAttribute('cx',sx); glow.setAttribute('cy',sy);
+  glow.setAttribute('r','20'); glow.setAttribute('fill',color); glow.setAttribute('opacity','0.14');
+  g.appendChild(glow);
+
+  const c=document.createElementNS(ns,'circle');
+  c.setAttribute('cx',sx); c.setAttribute('cy',sy);
+  c.setAttribute('r','9'); c.setAttribute('fill',color);
+  c.setAttribute('stroke','#0f1923'); c.setAttribute('stroke-width','2.5');
+  g.appendChild(c);
+
+  const lbl=pu.pts.map(n=>`P${n}`).join(',');
+  const t=document.createElementNS(ns,'text');
+  t.setAttribute('x',sx+13); t.setAttribute('y',sy-11);
+  t.setAttribute('font-family','Courier New,monospace'); t.setAttribute('font-size','12');
+  t.setAttribute('font-weight','bold'); t.setAttribute('fill',color);
+  t.textContent=lbl; g.appendChild(t);
+
+  if(confirmado){
+    const lt=document.createElementNS(ns,'text');
+    lt.setAttribute('x',sx); lt.setAttribute('y',sy+4);
+    lt.setAttribute('font-family','Courier New,monospace'); lt.setAttribute('font-size','10');
+    lt.setAttribute('font-weight','bold'); lt.setAttribute('fill','#0f1923');
+    lt.setAttribute('text-anchor','middle'); lt.textContent=pu.letra; g.appendChild(lt);
+  }
+  layer.appendChild(g);
+}
+
+function mostrarPuntoTemporal(x,y){
+  const ns='http://www.w3.org/2000/svg';
+  const layer=document.getElementById('puntos-layer');
+  const id='tmp-'+Date.now();
+  const c=document.createElementNS(ns,'circle');
+  c.setAttribute('cx',x*ESCALA); c.setAttribute('cy',-y*ESCALA);
+  c.setAttribute('r','8'); c.setAttribute('fill','#fc5c65'); c.setAttribute('opacity','0.7');
+  c.id=id; layer.appendChild(c);
+  setTimeout(()=>{ const e=document.getElementById(id); if(e)e.remove(); },700);
+}
+
+function destacarPunto(key){
+  const el=document.getElementById('punto-'+key.replace(',','_'));
+  if(!el) return;
+  el.style.filter='drop-shadow(0 0 14px #f7b731)';
+  setTimeout(()=>el.style.filter='',1200);
+}
+
+// ═══════════════════════════════════════════
+//  POPUP
+// ═══════════════════════════════════════════
+function abrirPopup(pu){
+  document.getElementById('popup-coord-text').textContent=`(${pu.x}, ${pu.y})`;
+  const pts=pu.pts.map(n=>`P${n}`).join(', ');
+  document.getElementById('popup-pregunta').innerHTML=
+    `<b style="color:#f7b731">${pts}</b> — ¿Qué letra del Código Secreto corresponde a esta coordenada?`;
+  const inp=document.getElementById('letra-input');
+  inp.value='';
+  document.getElementById('popup-feedback').className='popup-feedback';
+  document.getElementById('letra-popup').classList.add('open');
+  setTimeout(()=>inp.focus(),120);
+  inp.onkeydown=e=>{ if(e.key==='Enter') confirmarLetra(); };
+}
+
+function cerrarPopup(){
+  document.getElementById('letra-popup').classList.remove('open');
+  puntoActual=null;
+}
+
+function confirmarLetra(){
+  if(!puntoActual) return;
+  const inp=document.getElementById('letra-input');
+  const letra=inp.value.trim().toUpperCase();
+  const fb=document.getElementById('popup-feedback');
+  if(!letra) return;
+  if(letra===puntoActual.letra){
+    fb.className='popup-feedback correcto';
+    fb.innerHTML=`✓ ¡Correcto! La letra es <strong style="font-size:17px">${puntoActual.letra}</strong>`;
+    graficados[puntoActual.key]=true;
+    graficarPunto(puntoActual,true);
+    updateTabla(puntoActual); updateCodigoGrid(puntoActual.key);
+    updateMensajeBoxes(puntoActual); updateProgreso();
+    setTimeout(()=>{
+      cerrarPopup();
+      if(Object.keys(graficados).length===PUNTOS_UNICOS.length) setTimeout(mostrarReveal,400);
+    },1100);
+  } else {
+    fb.className='popup-feedback incorrecto';
+    fb.innerHTML='✗ Inténtalo de nuevo — revisa el Código Secreto';
+    inp.value=''; inp.focus();
+    const card=document.querySelector('.popup-card');
+    card.style.transform='translateX(-7px)';
+    setTimeout(()=>card.style.transform='translateX(7px)',80);
+    setTimeout(()=>card.style.transform='',160);
+  }
+}
+
+// ═══════════════════════════════════════════
+//  UPDATE UI
+// ═══════════════════════════════════════════
+function updateTabla(pu){
+  pu.pts.forEach(pn=>{
+    const tr=document.getElementById(`fila-p${pn}`); if(!tr) return;
+    tr.className='graficado';
+    tr.cells[0].innerHTML='<span class="dot-ok">●</span>';
+    tr.cells[4].textContent=pu.letra;
+  });
+}
+function updateCodigoGrid(key){
+  const el=document.getElementById('ci-'+key.replace(',','_'));
+  if(el) el.classList.add('encontrado');
+}
+function updateMensajeBoxes(pu){
+  pu.pts.forEach(pn=>{
+    const b=document.getElementById(`msgbox-p${pn}`); if(!b) return;
+    b.className='msg-caja revealed'; b.textContent=pu.letra;
+  });
+}
+function updateProgreso(){
+  const total=PUNTOS_UNICOS.length, hechos=Object.keys(graficados).length;
+  document.getElementById('prog-fill').style.width=(hechos/total*100)+'%';
+  document.getElementById('prog-count').textContent=`${hechos} / ${total}`;
+}
+
+// ═══════════════════════════════════════════
+//  REVEAL
+// ═══════════════════════════════════════════
+function mostrarReveal(){
+  lanzarEstrellas();
+  document.getElementById('reveal-overlay').classList.add('open');
+}
+function cerrarReveal(){
+  document.getElementById('reveal-overlay').classList.remove('open');
+  document.getElementById('stars-container').innerHTML='';
+}
+function lanzarEstrellas(){
+  const cont=document.getElementById('stars-container'); cont.innerHTML='';
+  const cols=['#f7b731','#26de81','#45aaf2','#fc5c65','#a55eea','#fd9644'];
+  for(let i=0;i<90;i++){
+    const s=document.createElement('div'); s.className='star';
+    s.style.cssText=`left:${Math.random()*100}vw;top:-10px;
+      background:${cols[i%cols.length]};
+      width:${4+Math.random()*7}px;height:${4+Math.random()*7}px;
+      animation-delay:${Math.random()*1.5}s;
+      animation-duration:${1+Math.random()}s`;
+    cont.appendChild(s);
+  }
+}
+
+function switchTab(tab,el){
+  document.querySelectorAll('.panel-tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('tab-puntos').style.display=tab==='puntos'?'block':'none';
+  document.getElementById('tab-codigo').style.display=tab==='codigo'?'block':'none';
+}
+
+function resetAll(){
+  if(!confirm('¿Reiniciar toda la actividad?')) return;
+  graficados={}; puntoActual=null;
+  document.getElementById('puntos-layer').innerHTML='';
+  cerrarPopup(); cerrarReveal();
+  buildTabla(); buildCodigoGrid(); buildMensajeBoxes(); updateProgreso();
+}
+
+init();
+</script>
+</body>
+</html>
